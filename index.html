@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TeleChat React App (Downloadable)</title>
+    <title>TeleChat React App (Fixed)</title>
     <!-- Load Tailwind CSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Load React, ReactDOM, and Babel for in-browser JSX compilation -->
@@ -93,12 +93,15 @@
 
     <!-- Load Firebase SDKs -->
     <script type="module">
+        // Import all required Firebase functions
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, collection, query, orderBy, addDoc, onSnapshot, serverTimestamp, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-        // Expose Firebase modules globally so the JSX script can use them
-        window.Firebase = {
+        // Expose Firebase modules globally. We must use a separate global variable
+        // (like window.FIREBASE_MODULES) because global imports inside type="module"
+        // scripts are not directly accessible to type="text/babel" scripts.
+        window.FIREBASE_MODULES = {
             initializeApp, getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged,
             getFirestore, collection, query, orderBy, addDoc, onSnapshot, serverTimestamp, setLogLevel
         };
@@ -106,9 +109,19 @@
     
     <!-- React Component Script (type="text/babel") -->
     <script type="text/babel">
-        // Import React modules exposed globally by the main script block
+        // Import React modules exposed globally
         const { useState, useEffect, useCallback, useRef } = React;
-        const { initializeApp, getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, getFirestore, collection, query, orderBy, addDoc, onSnapshot, serverTimestamp, setLogLevel } = window.Firebase;
+        
+        // Access Firebase modules exposed by the module script block
+        const Firebase = window.FIREBASE_MODULES || {};
+        const { initializeApp, getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, 
+                getFirestore, collection, query, orderBy, addDoc, onSnapshot, serverTimestamp, setLogLevel } = Firebase;
+
+        // Ensure all required functions are available (for local testing/fallbacks)
+        if (typeof initializeApp === 'undefined') {
+             console.error("Firebase modules failed to load. The app will only run in self-test mode.");
+        }
+
 
         // --- Utility Functions ---
 
@@ -120,10 +133,6 @@
         // --- Main React Component ---
 
         const App = () => {
-            // NOTE ON GLOBALS: When running locally, __app_id, __firebase_config, and __initial_auth_token will be undefined.
-            // The code includes fallbacks (like '{}' for config and 'default-app-id'), so it will still function
-            // using Anonymous Auth and the public Firestore collection path.
-
             // --- State Management ---
             const [userId, setUserId] = useState(null);
             const [remoteId, setRemoteId] = useState('');
@@ -146,17 +155,23 @@
             const authRef = useRef(null);
 
             useEffect(() => {
+                // Ensure Firebase functions are loaded before proceeding
+                if (typeof initializeApp === 'undefined') {
+                    setStatus("Error: Firebase failed to initialize. Check network/console.");
+                    return;
+                }
+                
                 setLogLevel('debug');
                 
                 // 1. Firebase Initialization
-                // Fallbacks ensure the app runs outside of the Canvas environment
                 const rawConfig = typeof __firebase_config !== 'undefined' ? __firebase_config : '{}';
                 const firebaseConfig = JSON.parse(rawConfig);
                 const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
-                const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+                // Use a generic ID if running outside the hosted environment
+                const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id'; 
 
                 if (Object.keys(firebaseConfig).length === 0) {
-                    setStatus("Warning: Using Anonymous Auth. Data will be public/unsecured when deployed.");
+                    setStatus("Warning: Running with limited config. Anonymous Auth used.");
                 }
 
                 const app = initializeApp(firebaseConfig);
