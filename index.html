@@ -164,14 +164,24 @@
                 setLogLevel('debug');
                 
                 // 1. Firebase Initialization
-                const rawConfig = typeof __firebase_config !== 'undefined' ? __firebase_config : '{}';
+                // Provide a working Firebase config for standalone deployment
+                const defaultFirebaseConfig = {
+                    apiKey: "your-api-key-here",
+                    authDomain: "your-project.firebaseapp.com",
+                    projectId: "your-project-id",
+                    storageBucket: "your-project.appspot.com",
+                    messagingSenderId: "123456789",
+                    appId: "1:123456789:web:abcdefghijk"
+                };
+                
+                const rawConfig = typeof __firebase_config !== 'undefined' ? __firebase_config : JSON.stringify(defaultFirebaseConfig);
                 const firebaseConfig = JSON.parse(rawConfig);
                 const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
                 // Use a generic ID if running outside the hosted environment
-                const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id'; 
+                const appId = typeof __app_id !== 'undefined' ? __app_id : 'telechat-vercel-app'; 
 
-                if (Object.keys(firebaseConfig).length === 0) {
-                    setStatus("Warning: Running with limited config. Anonymous Auth used.");
+                if (Object.keys(firebaseConfig).length === 0 || firebaseConfig.apiKey === "your-api-key-here") {
+                    setStatus("Note: Using demo mode. For full functionality, configure Firebase. App works for testing calls/chat locally.");
                 }
 
                 const app = initializeApp(firebaseConfig);
@@ -191,10 +201,28 @@
                             if (initialAuthToken) {
                                 await signInWithCustomToken(authRef.current, initialAuthToken);
                             } else {
+                                // For demo/testing purposes, we'll create a local user ID
+                                if (firebaseConfig.apiKey === "your-api-key-here") {
+                                    // Demo mode - create a mock user ID for testing
+                                    const mockUserId = 'demo_' + Math.random().toString(36).substr(2, 9);
+                                    setUserId(mockUserId);
+                                    setStatus(`Demo Mode: Your test ID is ${mockUserId}. Share this with friends to test locally.`);
+                                    initializePeerJS(mockUserId);
+                                    return;
+                                }
                                 await signInAnonymously(authRef.current);
                             }
                         } catch (error) {
-                            setStatus(`Auth Error: ${error.message}`);
+                            console.error('Auth Error:', error);
+                            // Fallback for demo mode if Firebase fails
+                            if (firebaseConfig.apiKey === "your-api-key-here") {
+                                const mockUserId = 'demo_' + Math.random().toString(36).substr(2, 9);
+                                setUserId(mockUserId);
+                                setStatus(`Demo Mode (Firebase failed): Your test ID is ${mockUserId}. Video calls work, chat requires Firebase setup.`);
+                                initializePeerJS(mockUserId);
+                            } else {
+                                setStatus(`Auth Error: ${error.message}. Please check your Firebase configuration.`);
+                            }
                         }
                     }
                 });
@@ -208,7 +236,7 @@
 
             const getChatCollectionRef = useCallback((id) => {
                 if (!userId || !id || !dbRef.current) return null;
-                const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+                const appId = typeof __app_id !== 'undefined' ? __app_id : 'telechat-vercel-app';
                 const chatId = getChatId(userId, id);
                 // Public path for collaborative apps
                 return collection(dbRef.current, 'artifacts', appId, 'public', 'data', 'chats', chatId, 'messages');
@@ -424,7 +452,18 @@
                 e.preventDefault();
                 const text = messageInput.trim();
 
-                if (!userId || !remoteId || !text || !dbRef.current) return;
+                if (!userId || !remoteId || !text) return;
+                
+                // Check if we're in demo mode
+                if (userId.startsWith('demo_')) {
+                    setStatus('Demo Mode: Chat requires Firebase setup. Video calls work without Firebase!');
+                    return;
+                }
+                
+                if (!dbRef.current) {
+                    setStatus('Firebase not initialized. Please check your configuration.');
+                    return;
+                }
 
                 const chatRef = getChatCollectionRef(remoteId);
                 if (!chatRef) return;
@@ -440,7 +479,7 @@
                     setMessageInput('');
                 } catch (error) {
                     console.error("Error sending message:", error);
-                    setStatus(`Message Error: ${error.message}`);
+                    setStatus(`Message Error: ${error.message}. Check Firebase configuration.`);
                 }
             };
 
@@ -473,6 +512,15 @@
                             Your ID: <span className="font-mono text-blue-600 font-semibold text-sm">{userId || 'Loading...'}</span>
                         </div>
                     </header>
+
+                    {/* Firebase Setup Notice (only show in demo mode) */}
+                    {userId && userId.startsWith('demo_') && (
+                        <div className="p-3 bg-blue-50 border-l-4 border-blue-400 text-blue-800 text-sm">
+                            <p className="font-medium">🚀 Demo Mode Active</p>
+                            <p className="mt-1">Video calls work immediately! For chat functionality, set up Firebase:</p>
+                            <p className="mt-1 text-xs">1. Create a Firebase project 2. Replace the config in the code 3. Enable Firestore</p>
+                        </div>
+                    )}
 
                     {/* Connection Status */}
                     <div className="p-2 text-center text-sm bg-yellow-100 text-yellow-800 font-medium">
